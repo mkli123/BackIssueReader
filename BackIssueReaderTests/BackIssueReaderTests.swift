@@ -156,13 +156,19 @@ final class BackIssueReaderTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let suite = "YACReaderTests-\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        // A suite named by an absolute path is stored at that path (plus .plist), so test preferences
+        // land in the temporary directory instead of ~/Library/Preferences, where removing the domain
+        // still leaves an empty file behind.
+        let suite = FileManager.default.temporaryDirectory.appending(path: "BackIssueReaderTests-\(UUID().uuidString)").path
+        addTeardownBlock {
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(atPath: suite + ".plist")
+        }
         return UserDefaults(suiteName: suite)!
     }
 
     private func makeRepository() -> PageRepository {
-        let root = FileManager.default.temporaryDirectory.appending(path: "YACReaderTests-\(UUID().uuidString)")
+        let root = FileManager.default.temporaryDirectory.appending(path: "BackIssueReaderTests-\(UUID().uuidString)")
         addTeardownBlock {
             if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
         }
