@@ -1,0 +1,8 @@
+DerivedData/
+*.xcuserstate
+xcuserdata/
+
+# Private to the author
+TODO.md
+CLAUDE.local.md
+Config/Local.xcconfig

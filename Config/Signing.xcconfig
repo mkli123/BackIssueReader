@@ -1,0 +1,14 @@
+// Signing settings shared by every target and configuration.
+//
+// To sign with your own team without touching the project file, create
+// Config/Local.xcconfig (gitignored) containing one line:
+//
+//     DEVELOPMENT_TEAM = YOURTEAMID
+//
+// Your team ID is under Membership in your Apple Developer account, or in Xcode's
+// Signing & Capabilities after you pick a team. Without Local.xcconfig, choose a
+// team in Signing & Capabilities as usual.
+
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
