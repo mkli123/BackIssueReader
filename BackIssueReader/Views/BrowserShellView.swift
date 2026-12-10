@@ -63,6 +63,8 @@ final class BrowserViewModel: ObservableObject {
         } catch {
             guard generation == libraryGeneration, selectionGeneration == folderGeneration,
                   !error.isCancellation, !Task.isCancelled else { return }
+            // Like a failed folder load: the message replaces the old tiles instead of being drawn over them.
+            items = []
             errorMessage = error.yacReaderDisplayMessage
         }
     }

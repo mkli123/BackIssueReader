@@ -395,19 +395,21 @@ extension BackIssueReaderTests {
         try await repository.store.savePageData(Data("broken".utf8), serverKey: key.comic.server, libraryID: key.comic.libraryID, comicID: key.comic.comicID, page: 0)
         let repaired = try await repository.data(for: key, client: client)
         XCTAssertEqual(repaired, data)
-        let networkCalls = Locked(0)
+        let sessionCalls = Locked(0)
+        let pageCalls = Locked(0)
         let offline = TestClient(open: {
-            networkCalls.withValue { $0 += 1 }
+            sessionCalls.withValue { $0 += 1 }
             throw URLError(.notConnectedToInternet)
         }, page: { _ in
-            networkCalls.withValue { $0 += 1 }
+            pageCalls.withValue { $0 += 1 }
             throw URLError(.notConnectedToInternet)
         })
         let model = ReaderViewModel(client: offline, comic: comic, repository: repository, defaults: makeDefaults(), prefetchEnabled: false)
         await model.open()
         XCTAssertEqual(model.pages.map(\.index), [0])
         XCTAssertNil(model.errorMessage)
-        XCTAssertEqual(networkCalls.withValue { $0 }, 0)
+        XCTAssertEqual(sessionCalls.withValue { $0 }, 1, "Opening asks the server once for the current page")
+        XCTAssertEqual(pageCalls.withValue { $0 }, 0, "Cached pages are read offline without fetching")
         await model.goForward()
         XCTAssertNotNil(model.errorMessage)
     }
@@ -913,5 +915,88 @@ extension BackIssueReaderTests {
         XCTAssertEqual(YACReaderHandoff.baseName(for: untitled), "2000 Gerald McBoing Boing")
         XCTAssertEqual(YACReaderHandoff.baseName(for: Self.testComic(currentPage: 1, numPages: 2)), "Issue 1")
         XCTAssertEqual(CBZWriter.crc32(Data("123456789".utf8)), 0xCBF4_3926, "Standard CRC-32 check value")
+    }
+}
+
+extension BackIssueReaderTests {
+    /// Two repositories on one disk store stand in for the app before and after a relaunch.
+    private func makeRelaunchedRepositories() -> (PageRepository, () -> PageRepository) {
+        let root = FileManager.default.temporaryDirectory.appending(path: "BackIssueReaderTests-\(UUID().uuidString)")
+        addTeardownBlock {
+            if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
+        }
+        let first = PageRepository(store: LocalComicStore(rootURL: root), images: ImageCache())
+        return (first, { PageRepository(store: LocalComicStore(rootURL: root), images: ImageCache()) })
+    }
+
+    /// Caches the stale opening page on disk, as a reader window does before the app quits.
+    private func cacheStalePage(_ comic: YACComic, in repository: PageRepository) async throws {
+        let data = try Self.jpegData()
+        let reader = ReaderViewModel(client: TestClient(page: { _ in data }), comic: comic, repository: repository,
+                                     defaults: makeDefaults(), prefetchEnabled: false, progressDelay: .seconds(60))
+        await reader.open()
+        XCTAssertEqual(reader.pages.map(\.index), [0])
+        reader.cancel()
+    }
+
+    func testRestoredReaderResumesAtServerPageEvenWhenStaleSpreadIsCached() async throws {
+        let (before, relaunch) = makeRelaunchedRepositories()
+        let stale = Self.testComic(currentPage: 1, numPages: 6)
+        try await cacheStalePage(stale, in: before)
+        let data = try Self.jpegData()
+        let reported = Locked<[Int]>([])
+        let client = TestClient(open: { RemoteComicInfo(numPages: 6, currentPage: 4) }, page: { _ in data },
+                                progress: { page in reported.withValue { $0.append(page) } })
+        let restored = ReaderViewModel(client: client, comic: stale, repository: relaunch(), defaults: makeDefaults(),
+                                       prefetchEnabled: false, progressDelay: .milliseconds(20))
+        await restored.open()
+        XCTAssertEqual(restored.pages.map(\.index), [3])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(reported.withValue { $0 }, [], "The server's own page isn't sent back to it")
+    }
+
+    func testRestoredReaderOpensCachedSpreadWhenServerIsUnreachable() async throws {
+        let (before, relaunch) = makeRelaunchedRepositories()
+        let stale = Self.testComic(currentPage: 1, numPages: 6)
+        try await cacheStalePage(stale, in: before)
+        let client = TestClient(open: { throw URLError(.cannotConnectToHost) })
+        let restored = ReaderViewModel(client: client, comic: stale, repository: relaunch(), defaults: makeDefaults(),
+                                       prefetchEnabled: false)
+        await restored.open()
+        XCTAssertEqual(restored.pages.map(\.index), [0])
+        XCTAssertNil(restored.errorMessage)
+    }
+
+    func testRestoredReaderStopsWaitingForASlowServer() async throws {
+        let (before, relaunch) = makeRelaunchedRepositories()
+        let stale = Self.testComic(currentPage: 1, numPages: 6)
+        try await cacheStalePage(stale, in: before)
+        let response = ControlledResponse<RemoteComicInfo>()
+        let client = TestClient(open: { try await response.value() })
+        let restored = ReaderViewModel(client: client, comic: stale, repository: relaunch(), defaults: makeDefaults(),
+                                       prefetchEnabled: false, serverResumeTimeout: .milliseconds(50))
+        let started = ContinuousClock.now
+        await restored.open()
+        XCTAssertEqual(restored.pages.map(\.index), [0])
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(2))
+        await response.fail(URLError(.timedOut))
+    }
+
+    func testFailedRefreshReplacesOldTilesWithTheError() async {
+        let library = YACLibrary(id: FlexibleID("1"), name: "Main", uuid: nil)
+        let comic = Self.testComic(currentPage: 0, numPages: 2)
+        let offline = Locked(false)
+        let client = TestClient(libraries: {
+            if offline.withValue({ $0 }) { throw URLError(.cannotConnectToHost) }
+            return [library]
+        }, folder: { _, _ in [.comic(comic)] })
+        let model = BrowserViewModel(client: client, repository: makeRepository())
+        await model.loadLibraries()
+        XCTAssertEqual(model.items, [.comic(comic)])
+        offline.withValue { $0 = true }
+        await model.loadLibraries()
+        XCTAssertTrue(model.items.isEmpty, "The error must not be drawn over the previous tiles")
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertFalse(model.isLoading)
     }
 }

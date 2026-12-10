@@ -65,6 +65,7 @@ final class ReaderViewModel: ObservableObject {
     private var sessionGeneration = 0
     private var remoteReady = false
     private let progressDelay: Duration
+    private let serverResumeTimeout: Duration
     private var lastReportedPage: Int
     private var pendingProgressPage: Int?
     private var progressTask: Task<Void, Never>?
@@ -77,7 +78,7 @@ final class ReaderViewModel: ObservableObject {
 
     init(client: any YACReaderServing, comic: YACComic, suppressPageLoading: Bool = false,
          repository: PageRepository = .shared, defaults: UserDefaults = .standard, prefetchEnabled: Bool = true,
-         progressDelay: Duration = .seconds(1.5)) {
+         progressDelay: Duration = .seconds(1.5), serverResumeTimeout: Duration = .seconds(3)) {
         self.client = client
         self.comicKey = ComicCacheKey(client: client, comic: comic)
         self.repository = repository
@@ -85,6 +86,7 @@ final class ReaderViewModel: ObservableObject {
         self.suppressPageLoading = suppressPageLoading
         self.prefetchEnabled = prefetchEnabled
         self.progressDelay = progressDelay
+        self.serverResumeTimeout = serverResumeTimeout
         let count = max(1, comic.numPages)
         let layout = defaults.string(forKey: "readerPageLayout").flatMap(ReaderPageLayout.init(rawValue:)) ?? .single
         pageCount = count
@@ -165,6 +167,17 @@ final class ReaderViewModel: ObservableObject {
         try repository.checkAccess(to: comicKey, generation: storageGeneration)
         var index = index
         var count = count
+        // A restored window's comic carries the page from when it was first opened, and that stale spread
+        // may be cached. Ask the server where the reader is before trusting it; offline, fall back after a short wait.
+        if resume, !forceRemote, repository.knownProgress(for: comicKey) == nil,
+           let info = await serverResumeInfo() {
+            try repository.checkAccess(to: comicKey, generation: storageGeneration)
+            if let numPages = info.numPages, numPages > 0 { count = numPages }
+            if let current = info.currentPage, (1...count).contains(current) {
+                index = current - 1
+                lastReportedPage = current
+            }
+        }
         var cached: [DisplayedReaderPage] = []
         if !forceRemote {
             for page in Self.indexes(index, count: count, layout: layout) {
@@ -196,6 +209,22 @@ final class ReaderViewModel: ObservableObject {
             loaded.append(DisplayedReaderPage(index: page, image: image))
         }
         return Spread(pages: loaded, index: index, count: count)
+    }
+
+    /// Opens the server session, giving up after `serverResumeTimeout` (the session keeps opening in the background).
+    private func serverResumeInfo() async -> RemoteComicInfo? {
+        let timeout = serverResumeTimeout
+        let once = ResumeRace()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<RemoteComicInfo?, Never>) in
+            Task { @MainActor in
+                let info = try? await self.ensureSession()
+                if once.claim() { continuation.resume(returning: info) }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: timeout)
+                if once.claim() { continuation.resume(returning: nil) }
+            }
+        }
     }
 
     private func ensureSession(force: Bool = false) async throws -> RemoteComicInfo? {
@@ -363,5 +392,16 @@ final class ReaderViewModel: ObservableObject {
                 } catch { return }
             }
         }]
+    }
+}
+
+/// Lets the first of two racing main-actor tasks resume a continuation.
+@MainActor
+private final class ResumeRace {
+    private var claimed = false
+    func claim() -> Bool {
+        guard !claimed else { return false }
+        claimed = true
+        return true
     }
 }
