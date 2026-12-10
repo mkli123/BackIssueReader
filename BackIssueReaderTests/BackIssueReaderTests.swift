@@ -94,6 +94,33 @@ final class BackIssueReaderTests: XCTestCase {
         XCTAssertEqual(calls.withValue { $0 }, 2)
     }
 
+    func testPageGivesUpWithBusyMessageWhenServerNeverFinishesOpening() async throws {
+        let session = URLSession(configuration: .mocked)
+        let client = YACReaderClient(baseURL: URL(string: "http://server.local:8080")!, requestID: "session-1", session: session)
+        let calls = Locked(0)
+        MockURLProtocol.requestHandler = { request in
+            calls.withValue { $0 += 1 }
+            return (HTTPURLResponse(url: request.url!, statusCode: 412, httpVersion: nil, headerFields: nil)!, Data("opening file".utf8))
+        }
+
+        do {
+            _ = try await client.pageData(libraryID: FlexibleID("1"), comicID: FlexibleID("2"), page: 0, retries: 1)
+            XCTFail("expected the busy-server error")
+        } catch let error as YACReaderClientError {
+            guard case .loadingPage = error else { return XCTFail("unexpected error \(error)") }
+            XCTAssertEqual(error.yacReaderDisplayMessage, YACReaderClientError.busyMessage)
+            XCTAssertTrue(error.yacReaderDisplayMessage.contains("Try again"))
+        }
+        XCTAssertEqual(calls.withValue { $0 }, 2)
+        XCTAssertEqual(YACReaderClientError.httpStatus(412, "opening file").errorDescription, YACReaderClientError.busyMessage)
+    }
+
+    func testOpeningRetryDelayBacksOffToOneSecond() {
+        let delays = (0..<20).map(YACReaderClient.openingRetryDelay(afterAttempt:))
+        XCTAssertEqual(Array(delays.prefix(5)), [250_000_000, 500_000_000, 750_000_000, 1_000_000_000, 1_000_000_000])
+        XCTAssertEqual(delays.reduce(0, +), 18_500_000_000)
+    }
+
     @MainActor
     func testDoublePageLayoutUsesEvenSpreadStarts() throws {
         let model = ReaderViewModel(client: YACReaderClient(baseURL: URL(string: "http://server.local:8080")!), comic: Self.testComic(currentPage: 3, numPages: 9), suppressPageLoading: true, repository: makeRepository(), defaults: makeDefaults())

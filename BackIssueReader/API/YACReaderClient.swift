@@ -8,6 +8,10 @@ enum YACReaderClientError: LocalizedError, Equatable {
     case loadingPage
     case imageDecodeFailed
 
+    /// Shown when the server keeps answering 412 "opening file": it hasn't finished opening the comic,
+    /// usually because it's busy scanning, updating or converting a library.
+    static let busyMessage = "The server is still opening this comic. It's probably busy scanning or updating a library. Try again in a minute."
+
     var errorDescription: String? {
         switch self {
         case .invalidBaseURL:
@@ -19,14 +23,14 @@ enum YACReaderClientError: LocalizedError, Equatable {
             case 404:
                 "YACReader could not find that library, folder, comic, or page."
             case 412:
-                "YACReader is still opening or loading the comic page."
+                YACReaderClientError.busyMessage
             case 424:
                 "YACReader no longer has an open remote reading session for this comic."
             default:
                 body.isEmpty ? "Server returned HTTP \(status)." : "Server returned HTTP \(status): \(body)"
             }
         case .loadingPage:
-            "The server is still loading this page."
+            YACReaderClientError.busyMessage
         case .imageDecodeFailed:
             "The server returned image data that macOS could not display."
         }
@@ -124,11 +128,17 @@ final class YACReaderClient: YACReaderServing {
             } catch YACReaderClientError.httpStatus(412, _) {
                 lastError = YACReaderClientError.loadingPage
                 if attempt < retries {
-                    try await Task.sleep(nanoseconds: 250_000_000)
+                    try await Task.sleep(nanoseconds: Self.openingRetryDelay(afterAttempt: attempt))
                 }
             }
         }
         throw lastError ?? YACReaderClientError.loadingPage
+    }
+
+    /// Wait before asking again for a page the server is still opening: 0.25 s, 0.5 s, 0.75 s, then 1 s.
+    /// With the default 20 retries that's about 18 s before giving up.
+    static func openingRetryDelay(afterAttempt attempt: Int) -> UInt64 {
+        UInt64(min(attempt + 1, 4)) * 250_000_000
     }
 
     func updateProgress(libraryID: FlexibleID, comicID: FlexibleID, currentPage: Int) async throws {

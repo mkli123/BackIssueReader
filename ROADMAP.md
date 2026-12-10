@@ -5,7 +5,6 @@ so it changes as plans do; nothing here is a promise. Ideas and requests are wel
 
 ## In progress
 
-- Clearer error when the server never finishes opening a comic (412 "opening file" until timeout)
 - Manual check: progress sync against a real server (page turns, closing the reader, final two-page spread marks read, other devices pick it up)
 
 ## Planned

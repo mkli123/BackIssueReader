@@ -71,7 +71,7 @@ If it can't connect, check **System Settings → Privacy & Security → Local Ne
 
 ## Known issues
 
-- **"Opening file" (HTTP 412) until it times out.** While the server is busy (scanning, updating or converting a library) it can answer page requests with 412 "opening file" until the request times out. Wait for the server to finish and try again. The app's error message for this case is still unclear.
+- **A busy server can't open comics.** While YACReaderLibrary is scanning, updating or converting a library, it can answer page requests with 412 "opening file" for a long time. The reader keeps asking for about 18 seconds, then says the server is busy and shows a Retry button. Wait for the server to finish, then retry.
 - Covers are fetched again on every launch (no disk cache yet).
 - Saved pages have no disk-usage cap; clear them from the reader options or Library Actions.
 - Progress made while the server is offline is dropped after the reader closes.
