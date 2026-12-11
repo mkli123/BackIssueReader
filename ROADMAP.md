@@ -3,10 +3,6 @@
 What's planned for BackIssueReader, roughly in order. Generated from the author's task list,
 so it changes as plans do; nothing here is a promise. Ideas and requests are welcome as issues.
 
-## In progress
-
-- Manual check: smoke-test macOS 26 and macOS 14
-
 ## Planned
 
 - Find why some progress syncs were lost: 4 of ~20 page turns right after switching servers never reached the server (later turns caught up); not reproducible on demand, one coincided with a 404 from the server

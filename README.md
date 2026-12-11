@@ -21,7 +21,7 @@ BackIssueReader only reads. It doesn't import, tag, edit or organize comics: tha
 
 ## Requirements
 
-- macOS 14 Sonoma or later, Apple silicon or Intel.
+- macOS 14 Sonoma or later, Apple silicon or Intel. Only macOS 27 has been tested; if something breaks on an earlier version, please open an issue.
 - A running YACReaderLibrary Server that exposes its v2 API, usually on port 8080: either the server built into YACReaderLibrary (turn on **Enable the server** in its **Server connectivity** dialog) or the headless YACReaderLibraryServer (for example in Docker). The Mac must be able to reach it over the network.
 - To build: Xcode 26 or later (the glass controls need the macOS 26 SDK). Tested with Xcode 27.2 on macOS 27.
 
@@ -79,7 +79,7 @@ If it can't connect, check **System Settings → Privacy & Security → Local Ne
 - Saved pages have no disk-usage cap; clear them from the reader options or Library Actions.
 - Progress made while the server is offline is dropped after the reader closes.
 - The app allows plain HTTP to any host (an App Transport Security exception), because most YACReaderLibrary servers run on a home network without HTTPS.
-- Not yet checked by hand on macOS 14 or 26 (it targets macOS 14; the automated tests run on macOS 27).
+- Untested on macOS 14 to 26. The app targets macOS 14 and has fallbacks for older systems, but it has only been run on macOS 27.
 
 See [ROADMAP.md](ROADMAP.md) for what's planned.
 
