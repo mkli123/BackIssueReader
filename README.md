@@ -6,7 +6,9 @@ A native Mac app for reading the comics on your [YACReaderLibrary Server](https:
 
 BackIssueReader only reads. It doesn't import, tag, edit or organize comics: that stays in YACReaderLibrary.
 
-<!-- Screenshot: docs/screenshot.png (browser and a reader window) -->
+![The library browser with four comics, and a reader window showing a two-page spread](docs/screenshot.png)
+
+<sub>Shown: *Little Nemo in Slumberland* (Winsor McCay, 1905), *Buster Brown, His Dog Tige and Their Troubles* (R. F. Outcault, 1904) and two *Foxy Grandpa* books (Carl E. Schultze, 1905 and 1908), all in the public domain.</sub>
 
 ## Features
 
