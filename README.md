@@ -52,7 +52,7 @@ xcodebuild -project BackIssueReader.xcodeproj -scheme BackIssueReader \
 ditto /tmp/backissue-release/Build/Products/Release/BackIssueReader.app /Applications/BackIssueReader.app
 ```
 
-The first launch of a new build asks for Local Network access again.
+Rebuilds signed with the same team keep their Local Network permission; an ad hoc or differently signed build asks again.
 
 The tests use mock servers, temporary directories and their own preference suites; no live server is needed.
 

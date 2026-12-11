@@ -5,7 +5,6 @@ so it changes as plans do; nothing here is a promise. Ideas and requests are wel
 
 ## In progress
 
-- Manual check: first-launch Local Network prompt, hostname (not just IP) and HTTPS
 - Manual check: keyboard-only with macOS Keyboard navigation turned on, and VoiceOver by ear
 - Manual check: smoke-test macOS 26 and macOS 14
 
