@@ -5,7 +5,6 @@ so it changes as plans do; nothing here is a promise. Ideas and requests are wel
 
 ## In progress
 
-- Check in the app that a restored reader opens at the server's page; window restoration didn't happen on 2026-12-10 (Close windows when quitting is on; SIGTERM didn't restore either), find out whether that's the setting or the app
 - Screenshot for the README (browser and a reader window, with comics that are fine to show publicly)
 - Manual check: first-launch Local Network prompt, hostname (not just IP) and HTTPS
 - Manual check: keyboard-only with macOS Keyboard navigation turned on, and VoiceOver by ear
