@@ -103,6 +103,7 @@ struct BrowserContentView: View {
                 Image(systemName: "chevron.right")
                     .foregroundStyle(.secondary)
                     .font(.caption)
+                    .accessibilityHidden(true)
                 Button(folder.name) {
                     Task { await viewModel.goToTrailIndex(index) }
                 }

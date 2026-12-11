@@ -29,6 +29,18 @@ struct ReaderView: View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             pageContent
+                // One VoiceOver element for the spread: its label and page range, adjustable to turn pages.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(comic.displayTitle)
+                .accessibilityValue(pageAccessibilityValue)
+                .accessibilityAddTraits(.isImage)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: Task { await viewModel.goForward() }
+                    case .decrement: Task { await viewModel.goBackward() }
+                    @unknown default: break
+                    }
+                }
                 .focusable()
                 .focused($readerFocused)
                 .focusEffectDisabled()
@@ -164,6 +176,14 @@ struct ReaderView: View {
                 .accessibilityHidden(true)
             }
         }
+    }
+
+    private var pageAccessibilityValue: String {
+        if viewModel.isLoading { return "Loading page \(viewModel.displayedPageRangeText)" }
+        if viewModel.pages.isEmpty { return "Page \(viewModel.displayedPageRangeText) not loaded" }
+        let indexes = viewModel.pages.map(\.index).sorted()
+        let pages = indexes.count > 1 ? "Pages" : "Page"
+        return "\(pages) \(viewModel.displayedPageRangeText)"
     }
 
     private func pageImage(_ page: DisplayedReaderPage) -> some View {
