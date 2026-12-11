@@ -5,6 +5,7 @@ struct ReaderView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @State private var announcedPages: [Int]?
     @StateObject private var viewModel: ReaderViewModel
     @ObservedObject private var repository: PageRepository
     @State private var controlsVisible = true
@@ -31,7 +32,7 @@ struct ReaderView: View {
             pageContent
                 // One VoiceOver element for the spread: its label and page range, adjustable to turn pages.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(comic.displayTitle)
+                .accessibilityLabel("\(comic.displayTitle), \(pageAccessibilityValue)")
                 .accessibilityValue(pageAccessibilityValue)
                 .accessibilityAddTraits(.isImage)
                 .accessibilityAdjustableAction { direction in
@@ -99,6 +100,14 @@ struct ReaderView: View {
         .task(id: [repository.revision, viewModel.pageCount]) { await viewModel.updateCacheStats() }
         .onChange(of: controlsFocused) { _, focused in
             if focused { showControls() } else { scheduleControlsHide() }
+        }
+        .onChange(of: viewModel.pages.map(\.index)) { _, new in
+            // VoiceOver doesn't reread the focused page area when its label changes, so say the new pages.
+            // Pages empty while the next spread loads; the first spread is read with the window.
+            guard !new.isEmpty, new != announcedPages else { return }
+            defer { announcedPages = new }
+            guard voiceOverEnabled, announcedPages != nil else { return }
+            AccessibilityNotification.Announcement(pageAccessibilityValue).post()
         }
         .onChange(of: viewModel.downloadMessage) { _, _ in showControls() }
         .onChange(of: viewModel.isDownloading) { _, _ in showControls() }
