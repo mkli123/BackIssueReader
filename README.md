@@ -13,7 +13,7 @@ BackIssueReader only reads. It doesn't import, tag, edit or organize comics: tha
 ## Features
 
 - Browse every library and folder on the server, with covers.
-- Read each comic in its own window: Fit Page or Fit Width, single or two-page spreads, manga (right-to-left) mode, keyboard and VoiceOver navigation.
+- Read each comic in its own window: Fit Page or Fit Width, single or two-page spreads (shift them by a page when a comic pairs up wrong), manga (right-to-left) mode, keyboard and VoiceOver navigation.
 - Reading progress syncs back to the server, so YACReader on your iPhone, iPad or another computer continues from the same page.
 - Read checkmarks and "Page N of M" progress on comic tiles, plus a **Continue Reading** list across all libraries.
 - Pages are cached on disk; **Save Comic Locally** downloads a whole comic for reading without the server.
@@ -66,6 +66,7 @@ If it can't connect, check **System Settings → Privacy & Security → Local Ne
 
 - **⌘R** refreshes the current folder. Click a comic to open it in its own window; that window stays tied to its server even if the browser switches servers.
 - Turn pages with the arrow keys, Space or the on-screen controls. Manga mode reverses left and right.
+- In Two Pages, spreads pair 1–2, 3–4… If a comic's spreads come out split (an inserted ad or a missing page), turn on **Shift Spreads by One Page** in the reading options: the cover then shows alone and pages pair 2–3, 4–5…. It's remembered per comic.
 - Progress is sent once page turns settle and when the reader closes. If the server is unreachable it's retried on the next page turn or on close, then dropped.
 - **Fit Page** shows the whole page (click its left or right half to turn). **Fit Width** scrolls vertically; click the page to show the controls.
 - Tab reveals and focuses the reading options. Controls stay visible while hovered, focused or with VoiceOver on. Reduce Transparency and Reduce Motion are respected.

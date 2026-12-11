@@ -134,6 +134,59 @@ final class BackIssueReaderTests: XCTestCase {
         XCTAssertEqual(model.displayedPageIndexes(for: 8), [8])
     }
 
+    func testShiftedPairingPutsTheCoverAloneAndPairsEvenWithOdd() {
+        let pairing = SpreadPairing(layout: .double, shifted: true)
+        XCTAssertEqual(pairing.indexes(0, count: 9), [0])
+        XCTAssertEqual(pairing.indexes(1, count: 9), [1, 2])
+        XCTAssertEqual(pairing.indexes(2, count: 9), [1, 2])
+        XCTAssertEqual(pairing.indexes(12, count: 20), [11, 12]) // pages 12 and 13
+        XCTAssertEqual(pairing.indexes(8, count: 9), [7, 8])
+        XCTAssertEqual(pairing.indexes(9, count: 10), [9])
+        XCTAssertEqual(SpreadPairing(layout: .single, shifted: true).indexes(4, count: 9), [4])
+    }
+
+    @MainActor
+    func testShiftingSpreadsKeepsThePlaceAndStepsThroughShiftedPairs() async throws {
+        let model = ReaderViewModel(client: YACReaderClient(baseURL: URL(string: "http://server.local:8080")!), comic: Self.testComic(currentPage: 1, numPages: 6), suppressPageLoading: true, repository: makeRepository(), defaults: makeDefaults())
+        model.pageLayout = .double
+        model.pageIndex = model.spreadStart(for: 3)
+        XCTAssertEqual(model.displayedPageIndexes(for: model.pageIndex), [2, 3])
+
+        model.spreadsShifted = true
+        XCTAssertEqual(model.displayedPageIndexes(for: model.pageIndex), [1, 2])
+
+        var seen: [[Int]] = []
+        while true {
+            seen.append(model.displayedPageIndexes(for: model.pageIndex))
+            guard model.canGoForward else { break }
+            await model.goForward()
+        }
+        XCTAssertEqual(seen, [[1, 2], [3, 4], [5]])
+        await model.goBackward()
+        await model.goBackward()
+        await model.goBackward()
+        XCTAssertEqual(model.displayedPageIndexes(for: model.pageIndex), [0])
+        XCTAssertFalse(model.canGoBackward)
+    }
+
+    @MainActor
+    func testSpreadShiftIsRememberedPerComic() throws {
+        let client = YACReaderClient(baseURL: URL(string: "http://server.local:8080")!)
+        let defaults = makeDefaults()
+        let repository = makeRepository()
+        let comic = Self.testComic(currentPage: 13, numPages: 20)
+        let first = ReaderViewModel(client: client, comic: comic, suppressPageLoading: true, repository: repository, defaults: defaults)
+        first.pageLayout = .double
+        first.spreadsShifted = true
+
+        let reopened = ReaderViewModel(client: client, comic: comic, suppressPageLoading: true, repository: repository, defaults: defaults)
+        XCTAssertTrue(reopened.spreadsShifted)
+        XCTAssertEqual(reopened.displayedPageIndexes(for: reopened.pageIndex), [11, 12])
+
+        let other = Self.testComic(currentPage: 13, numPages: 20, id: "21")
+        XCTAssertFalse(ReaderViewModel(client: client, comic: other, suppressPageLoading: true, repository: repository, defaults: defaults).spreadsShifted)
+    }
+
     @MainActor
     func testMangaModeReversesArrowNavigation() async throws {
         let model = ReaderViewModel(client: YACReaderClient(baseURL: URL(string: "http://server.local:8080")!), comic: Self.testComic(currentPage: 3, numPages: 10), suppressPageLoading: true, repository: makeRepository(), defaults: makeDefaults())
@@ -175,9 +228,9 @@ final class BackIssueReaderTests: XCTestCase {
         return PageRepository(store: LocalComicStore(rootURL: root), images: ImageCache())
     }
 
-    private static func testComic(currentPage: Int, numPages: Int) -> YACComic {
+    private static func testComic(currentPage: Int, numPages: Int, id: String = "20") -> YACComic {
         let data = """
-        {"type":"comic","id":"20","library_id":"1","parent_id":"10","file_name":"Issue.cbz","hash":"hash-b","current_page":\(currentPage),"num_pages":\(numPages),"read":false,"title":"Issue 1","cover_size_ratio":0.72}
+        {"type":"comic","id":"\(id)","library_id":"1","parent_id":"10","file_name":"Issue.cbz","hash":"hash-b","current_page":\(currentPage),"num_pages":\(numPages),"read":false,"title":"Issue 1","cover_size_ratio":0.72}
         """.data(using: .utf8)!
 
         return try! JSONDecoder().decode(YACComic.self, from: data)
@@ -552,7 +605,7 @@ extension BackIssueReaderTests {
             await model.loadCurrentPages()
             hosting.layoutSubtreeIfNeeded()
             XCTAssertFalse(model.isLoading)
-            XCTAssertEqual(model.pages.count, layout.pageStep)
+            XCTAssertEqual(model.pages.count, layout == .single ? 1 : 2)
             if fit == .width {
                 let scroll = try XCTUnwrap(Self.scrollView(in: hosting))
                 let document = try XCTUnwrap(scroll.documentView)

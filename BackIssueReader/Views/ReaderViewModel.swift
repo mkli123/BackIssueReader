@@ -3,7 +3,25 @@ import SwiftUI
 enum ReaderPageLayout: String, CaseIterable, Identifiable {
     case single, double
     var id: String { rawValue }
-    var pageStep: Int { self == .single ? 1 : 2 }
+}
+
+/// How pages pair up in a spread. Normally 1–2, 3–4…; shifted puts the cover alone and pairs 2–3, 4–5…
+struct SpreadPairing: Equatable, Sendable {
+    var layout: ReaderPageLayout
+    var shifted = false
+
+    func start(_ page: Int, count: Int) -> Int {
+        let clamped = min(max(0, page), max(0, count - 1))
+        guard layout == .double else { return clamped }
+        if shifted { return clamped == 0 ? 0 : clamped - (clamped - 1) % 2 }
+        return clamped - clamped % 2
+    }
+
+    func indexes(_ page: Int, count: Int) -> [Int] {
+        let start = start(page, count: count)
+        let length = layout == .single || shifted && start == 0 ? 1 : 2
+        return Array(start..<min(start + length, count))
+    }
 }
 
 enum ReaderFitMode: String, CaseIterable, Identifiable {
@@ -28,6 +46,18 @@ final class ReaderViewModel: ObservableObject {
             defaults.set(pageLayout.rawValue, forKey: "readerPageLayout")
             pageIndex = spreadStart(for: pageIndex)
             if !suppressPageLoading {
+                layoutTask?.cancel()
+                layoutTask = Task { await loadCurrentPages() }
+            }
+        }
+    }
+    /// Per comic: inserted or missing pages can put a comic's spreads off by one.
+    @Published var spreadsShifted: Bool {
+        didSet {
+            guard oldValue != spreadsShifted else { return }
+            if spreadsShifted { defaults.set(true, forKey: spreadShiftKey) } else { defaults.removeObject(forKey: spreadShiftKey) }
+            pageIndex = spreadStart(for: pageIndex)
+            if !suppressPageLoading, pageLayout == .double {
                 layoutTask?.cancel()
                 layoutTask = Task { await loadCurrentPages() }
             }
@@ -80,7 +110,8 @@ final class ReaderViewModel: ObservableObject {
          repository: PageRepository = .shared, defaults: UserDefaults = .standard, prefetchEnabled: Bool = true,
          progressDelay: Duration = .seconds(1.5), serverResumeTimeout: Duration = .seconds(3)) {
         self.client = client
-        self.comicKey = ComicCacheKey(client: client, comic: comic)
+        let comicKey = ComicCacheKey(client: client, comic: comic)
+        self.comicKey = comicKey
         self.repository = repository
         self.defaults = defaults
         self.suppressPageLoading = suppressPageLoading
@@ -91,12 +122,14 @@ final class ReaderViewModel: ObservableObject {
         let layout = defaults.string(forKey: "readerPageLayout").flatMap(ReaderPageLayout.init(rawValue:)) ?? .single
         pageCount = count
         pageLayout = layout
+        let shifted = defaults.bool(forKey: Self.spreadShiftKey(comicKey))
+        spreadsShifted = shifted
         mangaMode = defaults.bool(forKey: "readerMangaMode")
         fitMode = defaults.string(forKey: "readerFitMode").flatMap(ReaderFitMode.init(rawValue:)) ?? .page
         // The server counts pages from 1; this session's own progress wins over a stale browser listing.
         let savedPage = repository.knownProgress(for: comicKey) ?? comic.currentPage
         lastReportedPage = savedPage
-        pageIndex = Self.start(savedPage - 1, count: count, layout: layout)
+        pageIndex = SpreadPairing(layout: layout, shifted: shifted).start(savedPage - 1, count: count)
     }
 
     var displayedPageRangeText: String {
@@ -105,20 +138,20 @@ final class ReaderViewModel: ObservableObject {
         return first == last ? "\(first + 1) of \(pageCount)" : "\(first + 1)–\(last + 1) of \(pageCount)"
     }
     var canGoBackward: Bool { pageIndex > 0 }
-    var canGoForward: Bool { pageIndex + pageLayout.pageStep < pageCount }
+    var canGoForward: Bool { (displayedPageIndexes(for: pageIndex).last ?? pageIndex) + 1 < pageCount }
 
     func open() async { await loadCurrentPages(resume: true) }
     func retry() async { await loadCurrentPages(forceRemote: true) }
 
     func goBackward() async {
         guard canGoBackward else { return }
-        pageIndex = max(0, pageIndex - pageLayout.pageStep)
+        pageIndex = spreadStart(for: pageIndex - 1)
         if !suppressPageLoading { await loadCurrentPages() }
     }
 
     func goForward() async {
         guard canGoForward else { return }
-        pageIndex = spreadStart(for: pageIndex + pageLayout.pageStep)
+        pageIndex = spreadStart(for: (displayedPageIndexes(for: pageIndex).last ?? pageIndex) + 1)
         if !suppressPageLoading { await loadCurrentPages() }
     }
 
@@ -137,10 +170,10 @@ final class ReaderViewModel: ObservableObject {
         prefetchTasks = []
         let index = pageIndex
         let count = pageCount
-        let layout = pageLayout
+        let pairing = self.pairing
         let storageGeneration = repository.generation(for: comicKey)
         let task = Task {
-            try await loadSpread(index: index, count: count, layout: layout, resume: resume,
+            try await loadSpread(index: index, count: count, pairing: pairing, resume: resume,
                                  forceRemote: forceRemote, storageGeneration: storageGeneration)
         }
         loadTask = task
@@ -162,7 +195,7 @@ final class ReaderViewModel: ObservableObject {
         }
     }
 
-    private func loadSpread(index: Int, count: Int, layout: ReaderPageLayout, resume: Bool,
+    private func loadSpread(index: Int, count: Int, pairing: SpreadPairing, resume: Bool,
                             forceRemote: Bool, storageGeneration: [Int]) async throws -> Spread {
         try repository.checkAccess(to: comicKey, generation: storageGeneration)
         var index = index
@@ -180,11 +213,11 @@ final class ReaderViewModel: ObservableObject {
         }
         var cached: [DisplayedReaderPage] = []
         if !forceRemote {
-            for page in Self.indexes(index, count: count, layout: layout) {
+            for page in pairing.indexes(index, count: count) {
                 guard let image = try await repository.cachedImage(for: key(page)) else { break }
                 cached.append(DisplayedReaderPage(index: page, image: image))
             }
-            if cached.count == Self.indexes(index, count: count, layout: layout).count {
+            if cached.count == pairing.indexes(index, count: count).count {
                 return Spread(pages: cached, index: index, count: count)
             }
         }
@@ -193,9 +226,9 @@ final class ReaderViewModel: ObservableObject {
         if let numPages = info?.numPages, numPages > 0 { count = numPages }
         if resume, repository.knownProgress(for: comicKey) == nil,
            let current = info?.currentPage, (1...count).contains(current) { index = current - 1 }
-        index = Self.start(index, count: count, layout: layout)
+        index = pairing.start(index, count: count)
         var loaded: [DisplayedReaderPage] = []
-        for page in Self.indexes(index, count: count, layout: layout) {
+        for page in pairing.indexes(index, count: count) {
             try repository.checkAccess(to: comicKey, generation: storageGeneration)
             let image: NSImage
             do {
@@ -365,16 +398,13 @@ final class ReaderViewModel: ObservableObject {
         localSizeText = size
     }
 
-    func displayedPageIndexes(for page: Int) -> [Int] { Self.indexes(page, count: pageCount, layout: pageLayout) }
-    func spreadStart(for page: Int) -> Int { Self.start(page, count: pageCount, layout: pageLayout) }
+    var pairing: SpreadPairing { SpreadPairing(layout: pageLayout, shifted: spreadsShifted) }
+    func displayedPageIndexes(for page: Int) -> [Int] { pairing.indexes(page, count: pageCount) }
+    func spreadStart(for page: Int) -> Int { pairing.start(page, count: pageCount) }
 
-    private static func start(_ page: Int, count: Int, layout: ReaderPageLayout) -> Int {
-        let clamped = min(max(0, page), max(0, count - 1))
-        return layout == .single ? clamped : clamped - clamped % 2
-    }
-    private static func indexes(_ page: Int, count: Int, layout: ReaderPageLayout) -> [Int] {
-        let start = start(page, count: count, layout: layout)
-        return (start..<min(start + layout.pageStep, count)).map { $0 }
+    private var spreadShiftKey: String { Self.spreadShiftKey(comicKey) }
+    private static func spreadShiftKey(_ key: ComicCacheKey) -> String {
+        "readerSpreadShift|\(key.server)|\(key.libraryID.rawValue)|\(key.comicID.rawValue)"
     }
     private func key(_ page: Int) -> PageCacheKey { PageCacheKey(comic: comicKey, page: page) }
     private func orderedPages(_ pages: [DisplayedReaderPage]) -> [DisplayedReaderPage] {

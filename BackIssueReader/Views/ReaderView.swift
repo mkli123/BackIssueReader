@@ -247,6 +247,9 @@ struct ReaderView: View {
                 Text("Fit Page").tag(ReaderFitMode.page)
                 Text("Fit Width").tag(ReaderFitMode.width)
             }
+            Toggle("Shift Spreads by One Page", isOn: $viewModel.spreadsShifted)
+                .disabled(viewModel.pageLayout == .single)
+                .help("Pair pages 2–3, 4–5… instead of 1–2, 3–4… for this comic")
             Toggle("Manga (Right to Left)", isOn: $viewModel.mangaMode)
             Divider()
             Button("Save Comic Locally", systemImage: "arrow.down.circle") {
